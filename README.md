@@ -21,7 +21,7 @@ api (routers)  →  services (use-cases)  →  repositories (persistence)  →  
 ```
 
 Design patterns used: Repository, Unit of Work, Service Layer, Strategy (AI/LLM providers),
-Adapter (Google, WhatsApp, Vault, vector stores), Factory, Observer/Event bus, Command.
+Adapter (Google, WhatsApp, SecretStore, vector stores), Factory, Observer/Event bus, Command.
 
 ## Quick Start (Dev)
 

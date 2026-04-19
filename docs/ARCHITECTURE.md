@@ -41,15 +41,16 @@ day two.
 ┌────────────────────┐        ┌──────────────────────────────────┐
 │   repositories/    │        │  integrations/ (ports + adapters)│
 │   DB access only;  │        │   google · whatsapp · llm ·      │
-│   SQLAlchemy 2.0   │        │   vault · vector · search ·      │
-│   account‑scoped   │        │   object_store · mail (SMTP)     │
+│   SQLAlchemy 2.0   │        │   secret_store · vector · search │
+│   account‑scoped   │        │   · object_store · mail (SMTP)   │
 └────────────────────┘        └──────────────────────────────────┘
                 │                       │
                 ▼                       ▼
 ┌────────────────────┐        ┌──────────────────────────────────┐
-│  Postgres (SoR)    │        │ Google APIs · vLLM · Qdrant ·    │
-│  Redis (cache/Q)   │        │ OpenSearch · Vault · Gupshup ·   │
-│  MinIO (objects)   │        │ SMTP · ClamAV                    │
+│  Postgres (SoR +   │        │ Google APIs · vLLM · Qdrant ·    │
+│  encrypted secrets)│        │ OpenSearch · Gupshup ·           │
+│  Redis (cache/Q)   │        │ SMTP · ClamAV                    │
+│  MinIO (objects)   │        │                                  │
 └────────────────────┘        └──────────────────────────────────┘
 ```
 
@@ -81,11 +82,11 @@ day two.
   layer (Celery tasks, CLI scripts).
 - **Service layer** (`app/services/*`). One module per bounded
   context. Services orchestrate repositories + integrations + events.
-- **Strategy pattern** — pluggable LLM, WhatsApp BSP, Vault, vector
-  store, search index, object storage — all chosen by config (prod,
-  dev, test). See `LLM_PROVIDER` / `WHATSAPP_BSP` / `VAULT_PROVIDER`
-  knobs in `app/core/config.py`.
-- **Adapter pattern** — Google, WhatsApp, Vault, vLLM, Qdrant,
+- **Strategy pattern** — pluggable LLM, WhatsApp BSP, secret store,
+  vector store, search index, object storage — all chosen by config
+  (prod, dev, test). See `LLM_PROVIDER` / `WHATSAPP_BSP` /
+  `SECRET_STORE_PROVIDER` knobs in `app/core/config.py`.
+- **Adapter pattern** — Google, WhatsApp, SecretStore, vLLM, Qdrant,
   OpenSearch are wrapped behind Protocols so production and test
   implementations are swappable without code changes.
 - **Factory** — `app/api/deps.py` builds concrete integration
@@ -124,9 +125,12 @@ day two.
 - **DPDP consent ledger** — `ConsentRecord` with purpose + scope +
   granted/revoked timestamps + proof. Revocation cascades via an
   `DATA_ERASURE_REQUESTED` event (PRD §8.6).
-- **Secrets** — only short‑lived OAuth *access* tokens hit the DB;
-  refresh tokens always live in Vault, keyed by
-  `linked_accounts.vault_ref`.
+- **Secrets** — OAuth refresh tokens are stored Fernet‑encrypted in
+  the `secrets` table (see `app/integrations/vault/db.py`), keyed by
+  `linked_accounts.vault_ref`. The symmetric key lives in
+  `SECRET_ENCRYPTION_KEY` (env) and supports comma‑separated rotation
+  via `MultiFernet`. The `SecretStore` Protocol is unchanged — moving
+  back to HashiCorp Vault or a managed KMS is a one‑adapter swap.
 - **Attachments** — streamed to MinIO; ClamAV sidecar scans before we
   mark them `INDEXED`. If infected, status is `INFECTED` and they're
   excluded from RAG.
@@ -151,8 +155,8 @@ day two.
 ## Deployment
 
 - **Target**: on‑prem Kubernetes in an Indian data center. Air‑gap
-  friendly: vLLM, Qdrant, OpenSearch, MinIO, Vault and ClamAV run in
-  the same cluster.
+  friendly: vLLM, Qdrant, OpenSearch, MinIO and ClamAV run in the
+  same cluster.
 - **Migrations**: Alembic via `alembic upgrade head`; run as a Job
   before every rollout.
 - **Observability**: structlog → JSON → OpenTelemetry collector (not

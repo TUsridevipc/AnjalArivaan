@@ -9,7 +9,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Environment-driven configuration.
 
-    All secrets must come from the environment (or HashiCorp Vault in prod).
+    All secrets must come from the environment. OAuth refresh tokens (and any
+    future per-account secrets) are stored encrypted-at-rest in the DB via the
+    `SecretStore` Protocol; the symmetric key comes from `SECRET_ENCRYPTION_KEY`.
     Never commit real values to git.
     """
 
@@ -33,6 +35,14 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # Fernet key (url-safe base64-encoded 32 bytes) used to encrypt per-account
+    # secrets (OAuth refresh tokens etc.) at rest in the `secrets` table.
+    # Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # The dev default is a valid, well-known key so tests and local runs work
+    # without configuration — OVERRIDE IN STAGING/PROD.
+    SECRET_ENCRYPTION_KEY: str = "NKQx3P6XgodBKN1-DrHvJiF_mpu-PWJW9Eu8BHCi8us="
 
     # MFA — global kill-switch. When False, MFA setup/verify are disabled and
     # login does NOT require a TOTP code even for users with mfa_enabled=True.
@@ -78,11 +88,11 @@ class Settings(BaseSettings):
     OPENSEARCH_URL: str = "http://localhost:9200"
     EMBEDDING_MODEL: str = "BAAI/bge-m3"
 
-    # --- Vault ---
-    VAULT_URL: str = "http://localhost:8200"
-    VAULT_TOKEN: str = ""
-    VAULT_MOUNT_POINT: str = "secret"
-    VAULT_PROVIDER: Literal["hashicorp", "stub"] = "stub"
+    # --- Secret store ---
+    # Pluggable backend for per-account secrets (OAuth refresh tokens etc.).
+    # `db`     — encrypted-at-rest in the `secrets` Postgres table (default).
+    # `memory` — process-local dict; tests only.
+    SECRET_STORE_PROVIDER: Literal["db", "memory"] = "db"
 
     # --- CORS ---
     CORS_ORIGINS: list[str] = [

@@ -69,7 +69,8 @@ _google_mail = StubGoogleMailClient()
 _google_calendar = StubGoogleCalendarClient()
 _whatsapp = get_whatsapp_client()
 _llm = get_llm_client()
-_secret_store = get_secret_store()
+# Secret store is resolved lazily (per-request) so that tests can flip
+# SECRET_STORE_PROVIDER via fixtures without module-import ordering traps.
 
 DbDep = Annotated[Session, Depends(get_db)]
 
@@ -137,7 +138,7 @@ def get_auth_service(users: AppUserRepository = Depends(_users)) -> AuthService:
 def get_account_service(
     accounts: LinkedAccountRepository = Depends(_linked),
 ) -> AccountService:
-    return AccountService(accounts, _secret_store)
+    return AccountService(accounts, get_secret_store())
 
 
 def get_mail_service(repo: MailMessageRepository = Depends(_mail)) -> MailService:

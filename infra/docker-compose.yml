@@ -160,8 +160,9 @@ services:
       QDRANT_URL: http://qdrant:6333
       LLM_PROVIDER: stub
       WHATSAPP_BSP: stub
-      VAULT_PROVIDER: stub
+      SECRET_STORE_PROVIDER: db
       SECRET_KEY: ${SECRET_KEY:-dev-change-me-in-prod-very-long-random-string}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-NKQx3P6XgodBKN1-DrHvJiF_mpu-PWJW9Eu8BHCi8us=}
       CORS_ORIGINS: '["http://localhost:3000"]'
     ports:
       - "127.0.0.1:8000:8000"
