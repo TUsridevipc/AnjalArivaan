@@ -14,14 +14,16 @@ import {
   Settings,
   LogOut,
   LayoutDashboard,
+  type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/format";
 import { AccountSwitcher } from "@/components/features/account-switcher";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
-type NavItem = { href: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; adminOnly?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; adminOnly?: boolean };
 
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -56,7 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex">
-      <aside className="w-64 bg-white border-r border-ink-200 flex flex-col">
+      <aside className="w-64 bg-surface border-r border-ink-200 flex flex-col">
         <div className="px-5 py-4 border-b border-ink-200">
           <Link href="/dashboard" className="inline-flex items-center gap-2">
             <span className="w-8 h-8 rounded-full bg-brand-500 text-white inline-flex items-center justify-center font-semibold">
@@ -94,6 +96,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="px-3 py-3 border-t border-ink-200">
+          <div className="px-2 pb-2">
+            <ThemeToggle size="sm" className="w-full justify-between" />
+          </div>
           <div className="flex items-center gap-3 px-2 py-2">
             <div className="w-9 h-9 rounded-full bg-brand-100 text-brand-700 inline-flex items-center justify-center font-semibold text-sm">
               {initials(user.full_name || user.email)}

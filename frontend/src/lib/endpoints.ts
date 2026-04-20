@@ -6,10 +6,16 @@
 import { request } from "./api";
 import type {
   BriefingResponse,
+  ContactCreateInput,
   ContactOut,
+  ContactSyncResult,
+  ContactUpdateInput,
   DraftReplyResponse,
+  ExtractedTaskOut,
   LinkedAccountOut,
   MailMessageOut,
+  MailSendRequest,
+  MailSendResponse,
   MailThreadOut,
   MeetingOut,
   MfaSetup,
@@ -74,6 +80,13 @@ export const mailApi = {
     request<MailThreadOut>(`/api/v1/mail/threads/${threadId}`, {
       query: { account_id },
     }),
+  sync: (params: { account_id: number; max_results?: number }) =>
+    request<{
+      fetched: number;
+      ingested: number;
+      skipped: number;
+      errors: number;
+    }>("/api/v1/mail/sync", { method: "POST", query: params }),
   draftReply: (payload: {
     account_id: number;
     thread_id: string;
@@ -89,6 +102,33 @@ export const mailApi = {
       "/api/v1/mail/summarize-thread",
       { method: "POST", body: payload }
     ),
+  /**
+   * Send a new message (or threaded reply/forward). Returns the Gmail
+   * message_id + thread_id so the caller can correlate with inbox state.
+   */
+  send: (params: { account_id: number } & MailSendRequest) => {
+    const { account_id, ...body } = params;
+    return request<MailSendResponse>("/api/v1/mail/send", {
+      method: "POST",
+      query: { account_id },
+      body,
+    });
+  },
+};
+
+// ---------- AI -----------------------------------------------------------
+export const aiApi = {
+  /**
+   * Ask the backend LLM to extract an actionable task from a single email.
+   * Returns a preview only \u2014 the UI shows it in a modal and creates the
+   * real task via ``POST /tasks`` after user review.
+   */
+  extractTask: (params: { account_id: number; mail_id: number }) =>
+    request<ExtractedTaskOut>("/api/v1/ai/extract_task", {
+      method: "POST",
+      query: { account_id: params.account_id },
+      body: { mail_id: params.mail_id },
+    }),
 };
 
 // ---------- meetings -----------------------------------------------------
@@ -133,6 +173,19 @@ export const tasksApi = {
     due_at?: string;
   }) =>
     request<TaskOut>("/api/v1/tasks", { method: "POST", body: payload }),
+  /**
+   * Matches the backend's ``TaskCreate`` DTO exactly. Used by the
+   * "Extract task" modal, which passes the ``source_mail_id`` so the
+   * resulting task is linked back to the originating email.
+   */
+  createFromExtraction: (payload: {
+    assignee_user_id: number;
+    subject: string;
+    description?: string;
+    due_at?: string | null;
+    source_mail_id?: number | null;
+  }) =>
+    request<TaskOut>("/api/v1/tasks", { method: "POST", body: payload }),
   transition: (id: number, state: TaskState) =>
     request<TaskOut>(`/api/v1/tasks/${id}/transition`, {
       method: "POST",
@@ -168,11 +221,31 @@ export const travelApi = {
 export const contactsApi = {
   list: (account_id: number) =>
     request<ContactOut[]>("/api/v1/contacts", { query: { account_id } }),
-  create: (account_id: number, payload: Omit<ContactOut, "id">) =>
+  create: (account_id: number, payload: ContactCreateInput) =>
     request<ContactOut>("/api/v1/contacts", {
       method: "POST",
       query: { account_id },
       body: payload,
+    }),
+  update: (
+    account_id: number,
+    contact_id: number,
+    payload: ContactUpdateInput
+  ) =>
+    request<ContactOut>(`/api/v1/contacts/${contact_id}`, {
+      method: "PATCH",
+      query: { account_id },
+      body: payload,
+    }),
+  remove: (account_id: number, contact_id: number) =>
+    request<void>(`/api/v1/contacts/${contact_id}`, {
+      method: "DELETE",
+      query: { account_id },
+    }),
+  sync: (account_id: number, max_results: number = 250) =>
+    request<ContactSyncResult>("/api/v1/contacts/sync", {
+      method: "POST",
+      query: { account_id, max_results },
     }),
   createSignature: (
     account_id: number,

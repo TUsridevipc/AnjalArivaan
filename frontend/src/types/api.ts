@@ -50,6 +50,17 @@ export interface MailMessageOut {
   to_addresses: string[];
   subject: string;
   preview: string;
+  /**
+   * Full text/plain body. Populated by the thread endpoint; omitted from
+   * the list endpoint to keep the payload small (emails can be hundreds
+   * of KB). Treat as optional / "" when missing.
+   */
+  body_text?: string;
+  /**
+   * Full text/html body. Same shipping rules as ``body_text``. Render via
+   * a sandboxed iframe — never dangerouslySetInnerHTML it.
+   */
+  body_html?: string;
   received_at: ISODateTime;
   is_urgent: boolean;
   urgency_score: number;
@@ -125,15 +136,62 @@ export interface TravelPlanOut {
 }
 
 // ---------- contacts -----------------------------------------------------
+/**
+ * Backend exposes BOTH the canonical multi-value shape (emails/phones/tags)
+ * and FE-compatible single-value aliases (display_name/email/phone_e164/...).
+ * The aliases are computed fields on the Pydantic model, so they always
+ * render the first entry in the canonical list — keep the UI reading them.
+ */
 export interface ContactOut {
   id: number;
+  owner_account_id: number;
+  // Canonical shape
+  name: string;
+  emails: string[];
+  phones: string[];
+  org: string | null;
+  title: string | null;
+  note: string | null;
+  tags: string[];
+  // People API coordinates — null on locally-created rows until first push
+  google_resource_name: string | null;
+  google_etag: string | null;
+  last_synced_at: ISODateTime | null;
+  updated_at: ISODateTime;
+  // FE-compatible aliases (computed on the backend)
   display_name: string;
   email: string;
   phone_e164: string | null;
-  title: string | null;
   organization: string | null;
   relationship: string | null;
-  note: string | null;
+}
+
+export interface ContactCreateInput {
+  // Either shape works — the backend folds aliases into canonical arrays.
+  display_name?: string;
+  email?: string;
+  phone_e164?: string | null;
+  organization?: string | null;
+  title?: string | null;
+  relationship?: string | null;
+  note?: string | null;
+  // Or send the canonical fields directly.
+  name?: string;
+  emails?: string[];
+  phones?: string[];
+  org?: string | null;
+  tags?: string[];
+}
+
+export type ContactUpdateInput = ContactCreateInput;
+
+/** Shape returned by POST /contacts/sync. */
+export interface ContactSyncResult {
+  fetched: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  errors: number;
 }
 
 export interface SignatureOut {
@@ -159,10 +217,13 @@ export interface BriefingItem {
   summary: string;
   link?: string;
   when?: ISODateTime;
+  ref_id?: number;
 }
 
 export interface BriefingResponse {
   generated_at: ISODateTime;
+  user_id: number;
+  account_id: number | null;
   greeting: string;
   items: BriefingItem[];
 }
@@ -172,6 +233,37 @@ export interface DraftReplyResponse {
   draft_body_html: string;
   model: string;
   prompt_version: string;
+}
+
+// ---------- mail compose / send ------------------------------------------
+export interface MailSendRequest {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body_text: string;
+  body_html?: string | null;
+  thread_id?: string | null;
+  in_reply_to?: string | null;
+  references?: string[];
+}
+
+export interface MailSendResponse {
+  message_id: string;
+  thread_id: string;
+}
+
+// ---------- AI: extract task ---------------------------------------------
+export interface ExtractedTaskOut {
+  title: string;
+  description: string;
+  suggested_assignee_email: string | null;
+  suggested_assignee_user_id: number | null;
+  due_at: ISODateTime | null;
+  confidence: number;
+  source_mail_id: number;
+  model_id: string;
+  trace_id: string;
 }
 
 // ---------- search -------------------------------------------------------

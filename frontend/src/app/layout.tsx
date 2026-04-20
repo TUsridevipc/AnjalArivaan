@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ThemeProvider } from "@/components/theme/theme-provider";
+import { THEME_BOOT_SCRIPT } from "@/components/theme/theme-script";
 
 export const metadata: Metadata = {
   title: "AnjalArivaan — Takshashila University",
@@ -9,9 +11,17 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // `suppressHydrationWarning` is required because the boot script mutates the
+  // <html> class before React hydrates (to avoid a light-flash in dark mode).
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Applies the right theme class before first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
+      <body>
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

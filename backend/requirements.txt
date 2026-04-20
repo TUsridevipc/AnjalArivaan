@@ -6,8 +6,13 @@ sqlalchemy==2.0.35
 alembic==1.13.3
 psycopg2-binary==2.9.10
 asyncpg==0.30.0
-passlib[bcrypt]==1.7.4
+# bcrypt used directly in app/core/security.py. We do NOT pull passlib — its
+# 1.7.4 bcrypt backend probe hashes a >72-byte test string at import time,
+# which bcrypt 4.x refuses to silently truncate, crashing backend init and
+# breaking login.
+bcrypt==4.2.1
 python-jose[cryptography]==3.3.0
+cryptography==43.0.3
 pyotp==2.9.0
 python-multipart==0.0.12
 email-validator==2.2.0

@@ -1,21 +1,57 @@
 "use client";
 
+/**
+ * Two-pane inbox.
+ *
+ * Layout
+ * ------
+ *   +------------------+----------------------------+
+ *   |                  |                            |
+ *   |   Message list   |   Selected thread detail   |
+ *   |  (sort + filter) |   (reply / forward / ai)   |
+ *   |                  |                            |
+ *   +------------------+----------------------------+
+ *
+ * Selection is persisted in the URL (`?thread=<id>`) so the back button
+ * works and URLs are shareable. The legacy `/mail/thread/[threadId]`
+ * full-page route is still wired for deep-link / email-link scenarios.
+ */
 import { useState } from "react";
 import useSWR from "swr";
-import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { useAccount } from "@/hooks/use-account";
-import { mailApi } from "@/lib/endpoints";
-import { fmtRelative } from "@/lib/format";
+import { authApi, mailApi } from "@/lib/endpoints";
+import { HttpError } from "@/lib/api";
+import { MailListPane, type MailListFilters } from "@/components/features/mail/mail-list-pane";
+import { MailDetailPane } from "@/components/features/mail/mail-detail-pane";
 
 export default function MailInboxPage() {
   const { accountId } = useAccount();
-  const [urgentOnly, setUrgentOnly] = useState(false);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedThreadId = searchParams.get("thread");
 
-  const { data: items, isLoading } = useSWR(
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<
+    | { kind: "success"; text: string }
+    | { kind: "error"; text: string }
+    | null
+  >(null);
+
+  // Local state for sort/filter lives here (and not in the list pane)
+  // because a future "save my default filters" feature will want to
+  // persist these alongside the account preferences.
+  const [filters, setFilters] = useState<MailListFilters>({
+    sortDir: "desc",
+    fromQuery: "",
+    attachmentOnly: false,
+  });
+
+  const { data: items, isLoading, mutate } = useSWR(
     accountId ? ["mail", accountId, urgentOnly] : null,
     () =>
       mailApi.list({
@@ -25,11 +61,57 @@ export default function MailInboxPage() {
       })
   );
 
+  const { data: me } = useSWR("me", () => authApi.me());
+
+  async function syncNow() {
+    if (!accountId || syncing) return;
+    setSyncMsg(null);
+    setSyncing(true);
+    try {
+      const r = await mailApi.sync({ account_id: accountId, max_results: 25 });
+      if (r.ingested === 0 && r.skipped === 0 && r.fetched === 0) {
+        setSyncMsg({
+          kind: "success",
+          text:
+            "No messages returned from Gmail — your inbox may be empty, or OAuth scopes may be missing.",
+        });
+      } else {
+        setSyncMsg({
+          kind: "success",
+          text: `Synced ${r.ingested} new, ${r.skipped} already-known${
+            r.errors ? ` (${r.errors} errors)` : ""
+          }.`,
+        });
+      }
+      await mutate();
+    } catch (e) {
+      setSyncMsg({
+        kind: "error",
+        text:
+          e instanceof HttpError
+            ? e.detail
+            : "Couldn't reach the sync service — try again in a moment.",
+      });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  function selectThread(threadId: string) {
+    // Push the new selection into the URL. ``replace`` (not ``push``)
+    // so a rapid series of selections doesn't pollute history — users
+    // expect the browser back button to leave /mail entirely, not
+    // undo 20 row clicks.
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("thread", threadId);
+    router.replace(`/mail?${params.toString()}`);
+  }
+
   return (
-    <>
+    <div className="flex flex-col h-[calc(100vh-4rem)]">
       <PageHeader
         title="Mail"
-        subtitle="Inbox with urgency-aware triage."
+        subtitle="Two-pane triage with AI drafting and task extraction."
         action={
           <div className="flex gap-2">
             <Button
@@ -38,49 +120,64 @@ export default function MailInboxPage() {
             >
               {urgentOnly ? "Showing urgent" : "All mail"}
             </Button>
+            <Button
+              variant="secondary"
+              onClick={syncNow}
+              loading={syncing}
+              disabled={!accountId}
+            >
+              Sync now
+            </Button>
           </div>
         }
       />
 
-      {isLoading && <p className="text-sm text-ink-500">Loading…</p>}
+      {syncMsg?.kind === "success" && (
+        <div
+          role="status"
+          className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+        >
+          {syncMsg.text}
+        </div>
+      )}
+      {syncMsg?.kind === "error" && (
+        <div
+          role="alert"
+          className="mb-3 rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800"
+        >
+          {syncMsg.text}
+        </div>
+      )}
 
-      {!accountId && (
+      {!accountId ? (
         <Card>
           <p className="text-sm text-ink-500">Link a Google account to see mail.</p>
         </Card>
-      )}
-
-      {items && items.length === 0 && (
-        <Card>
-          <p className="text-sm text-ink-500">Inbox zero. Nicely done.</p>
-        </Card>
-      )}
-
-      <div className="space-y-2">
-        {(items ?? []).map((m) => (
-          <Link
-            key={m.id}
-            href={`/mail/thread/${m.thread_id}`}
-            className="card p-4 block hover:border-brand-300 transition"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  {m.is_urgent && <Badge tone="urgent">Urgent</Badge>}
-                  <p className="text-sm text-ink-500 truncate">{m.from_address}</p>
-                </div>
-                <p className="font-medium text-ink-900 truncate">
-                  {m.subject || "(no subject)"}
-                </p>
-                <p className="text-sm text-ink-600 mt-0.5 line-clamp-1">{m.preview}</p>
-              </div>
-              <div className="text-xs text-ink-500 whitespace-nowrap">
-                {fmtRelative(m.received_at)}
-              </div>
+      ) : (
+        <div className="flex-1 min-h-0 card overflow-hidden p-0">
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(280px,360px)_1fr] h-full min-h-0">
+            <div className="border-r border-ink-100 min-h-0 overflow-hidden">
+              <MailListPane
+                items={items}
+                loading={isLoading}
+                selectedThreadId={selectedThreadId}
+                filters={filters}
+                onFiltersChange={setFilters}
+                onSelect={(m) => selectThread(m.thread_id)}
+              />
             </div>
-          </Link>
-        ))}
-      </div>
-    </>
+            <div className="min-h-0 overflow-hidden">
+              <MailDetailPane
+                accountId={accountId}
+                threadId={selectedThreadId}
+                currentUserEmail={me?.email ?? null}
+                currentUserId={me?.id ?? null}
+                onSent={() => void mutate()}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

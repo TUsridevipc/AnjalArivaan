@@ -64,8 +64,10 @@ class AccountStatus(StrEnum):
 class LinkedAccount(Base):
     """A Google Workspace account linked via OAuth to an AppUser (PRD §3.1, §4.2).
 
-    Refresh tokens are NEVER stored here — only a `vault_ref` pointing to the
-    HashiCorp Vault secret path.
+    Refresh tokens are NEVER stored here — only a ``vault_ref`` pointing to a
+    path in the `SecretStore` (DB-backed, Fernet-encrypted, see
+    ``app/integrations/vault/db.py``). The column name is kept as
+    ``vault_ref`` for backwards compatibility with existing OAuth rows.
     """
 
     __tablename__ = "linked_account"
@@ -81,6 +83,9 @@ class LinkedAccount(Base):
     )
     gmail_history_id: Mapped[str | None] = mapped_column(String(64))  # for push reconciliation
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Separate stamp so a mail sync doesn't hide a failed contacts sync (and
+    # vice versa). Null = never synced.
+    contacts_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

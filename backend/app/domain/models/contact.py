@@ -10,7 +10,17 @@ from app.core.database import Base
 
 
 class Contact(Base):
-    """Per-account contact, synced from Gmail People API (PRD §3.10)."""
+    """Per-account contact, two-way synced with Google People API (PRD §3.10).
+
+    ``google_resource_name`` + ``google_etag`` are the People API coordinates.
+    We store them together because updates require BOTH: the resource name
+    picks the row, the etag provides optimistic concurrency — an update
+    with a stale etag is rejected by Google (HTTP 412).
+
+    Rows that originate locally (no People API push yet) have
+    ``google_resource_name IS NULL``. The service layer treats that as
+    "needs push on next sync" rather than "orphaned".
+    """
 
     __tablename__ = "contact"
 
@@ -22,8 +32,14 @@ class Contact(Base):
     emails: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     phones: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     org: Mapped[str | None] = mapped_column(String(255))
+    title: Mapped[str | None] = mapped_column(String(128))
+    note: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    google_resource_name: Mapped[str | None] = mapped_column(String(255))
+    google_resource_name: Mapped[str | None] = mapped_column(
+        String(255), unique=False, index=True
+    )
+    google_etag: Mapped[str | None] = mapped_column(String(255))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

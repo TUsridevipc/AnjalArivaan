@@ -8,6 +8,7 @@ from app.domain.models.contact import Contact, OutOfOffice, SignatureTemplate
 from app.domain.models.mail import Attachment, MailMessage, UrgencyRule
 from app.domain.models.meeting import Meeting, Resource, TimetableSlot
 from app.domain.models.notification import NotificationEvent
+from app.domain.models.secret import Secret
 from app.domain.models.task import Task
 from app.domain.models.travel import TravelPlan
 from app.domain.models.user import AppUser, LinkedAccount, RoleTemplate
@@ -30,4 +31,5 @@ __all__ = [
     "OutOfOffice",
     "AuditEvent",
     "ConsentRecord",
+    "Secret",
 ]
