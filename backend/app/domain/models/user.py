@@ -83,6 +83,9 @@ class LinkedAccount(Base):
     )
     gmail_history_id: Mapped[str | None] = mapped_column(String(64))  # for push reconciliation
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Separate stamp so a mail sync doesn't hide a failed contacts sync (and
+    # vice versa). Null = never synced.
+    contacts_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

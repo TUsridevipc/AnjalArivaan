@@ -8,6 +8,22 @@ from app.repositories.base import AccountScopedRepository
 class ContactRepository(AccountScopedRepository[Contact]):
     model = Contact
 
+    def get_by_resource_name(
+        self, account_id: int, resource_name: str
+    ) -> Contact | None:
+        """Look up an existing contact by its Google People API identifier.
+
+        Used by the sync path to dedupe: Google returns the same
+        ``resource_name`` across pulls, so a new row is created only the
+        first time we see it.
+        """
+        stmt = (
+            select(Contact)
+            .where(Contact.owner_account_id == account_id)
+            .where(Contact.google_resource_name == resource_name)
+        )
+        return self.db.execute(stmt).scalar_one_or_none()
+
 
 class SignatureRepository(AccountScopedRepository[SignatureTemplate]):
     model = SignatureTemplate

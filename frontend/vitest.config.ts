@@ -2,6 +2,11 @@ import { defineConfig } from "vitest/config";
 import path from "node:path";
 
 export default defineConfig({
+  // Use the automatic JSX runtime so TSX files don't need an explicit React
+  // import in scope (matches the Next.js/SWC behavior at runtime).
+  esbuild: {
+    jsx: "automatic",
+  },
   test: {
     environment: "jsdom",
     globals: true,

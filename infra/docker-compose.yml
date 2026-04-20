@@ -10,8 +10,6 @@
 # All services are bound only to localhost for safety. Volumes persist under
 # ./.data/ which is gitignored.
 
-version: "3.9"
-
 name: anjalarivaan
 
 networks:
@@ -148,8 +146,20 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+    # Load overrides (SEED_ADMIN_*, SECRET_*, DATABASE_URL overrides, …)
+    # from the repo-root `.env` if present. Anything set in the explicit
+    # `environment:` block below still wins, so we keep the intra-compose
+    # defaults (DATABASE_URL → postgres service, REDIS_URL → redis service,
+    # etc.) out of that block here and rely on either env_file or the app's
+    # Pydantic defaults instead.
+    # Uses the short form so it works on older Docker Compose too.
+    # If `.env` doesn't exist, copy `.env.example` → `.env` before `make up-all`.
+    env_file:
+      - ../.env
     environment:
       APP_ENV: dev
+      # In-cluster addresses — always override the host-oriented defaults
+      # shipped in `.env.example`/`config.py`.
       DATABASE_URL: postgresql+psycopg2://anjal:anjal@postgres:5432/anjalarivaan
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
@@ -161,9 +171,11 @@ services:
       LLM_PROVIDER: stub
       WHATSAPP_BSP: stub
       SECRET_STORE_PROVIDER: db
-      SECRET_KEY: ${SECRET_KEY:-dev-change-me-in-prod-very-long-random-string}
-      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-NKQx3P6XgodBKN1-DrHvJiF_mpu-PWJW9Eu8BHCi8us=}
       CORS_ORIGINS: '["http://localhost:3000"]'
+      # SECRET_KEY / SECRET_ENCRYPTION_KEY / SEED_ADMIN_* are deliberately
+      # NOT listed here — we want the repo-root `.env` values (via env_file
+      # above) to reach the container unmodified. If no `.env` exists, the
+      # app's Pydantic defaults take over.
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

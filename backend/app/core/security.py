@@ -1,26 +1,59 @@
-"""Authentication primitives: password hashing, JWTs, TOTP."""
+"""Authentication primitives: password hashing, JWTs, TOTP.
+
+Password hashing uses the ``bcrypt`` library directly rather than going through
+``passlib``. passlib 1.7.4 is unmaintained and its bcrypt backend triggers a
+``detect_wrap_bug`` probe at startup that hashes a >72-byte test string; modern
+bcrypt (4.x+) refuses to silently truncate and raises ``ValueError``, which
+kills passlib's backend initialization and therefore breaks login. Calling
+bcrypt directly sidesteps that entire compatibility hazard.
+"""
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import bcrypt
 import pyotp
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from app.core.config import settings
 
-_pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# bcrypt truncates passwords to 72 bytes (algorithmic limit). Rather than hide
+# it, clamp + document: 72 bytes of UTF-8 is ~72 ASCII chars or ~18 emoji —
+# easily enough for any realistic password policy. Longer inputs are truncated
+# at encode time so ``hash_password`` and ``verify_password`` agree.
+_BCRYPT_MAX_BYTES = 72
+
+
+def _bcrypt_bytes(plain: str) -> bytes:
+    encoded = plain.encode("utf-8")
+    # Safe truncation: never split a UTF-8 continuation byte mid-codepoint.
+    if len(encoded) <= _BCRYPT_MAX_BYTES:
+        return encoded
+    truncated = encoded[:_BCRYPT_MAX_BYTES]
+    # Walk back until we land on a valid UTF-8 boundary.
+    while truncated:
+        try:
+            truncated.decode("utf-8")
+            return truncated
+        except UnicodeDecodeError:
+            truncated = truncated[:-1]
+    return b""
 
 
 # ---- Passwords -------------------------------------------------------------
 
 def hash_password(plain: str) -> str:
-    """Hash a plaintext password with bcrypt."""
-    return _pwd.hash(plain)
+    """Hash a plaintext password with bcrypt (cost=12, per-hash random salt)."""
+    hashed = bcrypt.hashpw(_bcrypt_bytes(plain), bcrypt.gensalt())
+    return hashed.decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    """Return True if the plaintext matches the bcrypt hash."""
-    return _pwd.verify(plain, hashed)
+    """Return True iff ``plain`` matches ``hashed``. Constant-time, never raises."""
+    try:
+        return bcrypt.checkpw(_bcrypt_bytes(plain), hashed.encode("utf-8"))
+    except (ValueError, TypeError):
+        # Malformed hash in the DB → treat as mismatch, don't leak 500.
+        return False
 
 
 # ---- JWT -------------------------------------------------------------------

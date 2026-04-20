@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.domain.models.user import AppUser
+from app.integrations.google.contacts_factory import get_google_contacts
+from app.integrations.google.factory import get_gmail_sync
 from app.integrations.google.stub import StubGoogleCalendarClient, StubGoogleMailClient
 from app.integrations.llm.factory import get_llm_client
 from app.integrations.search import InMemorySearchClient
@@ -141,8 +143,22 @@ def get_account_service(
     return AccountService(accounts, get_secret_store())
 
 
-def get_mail_service(repo: MailMessageRepository = Depends(_mail)) -> MailService:
-    return MailService(repo)
+def get_mail_service(
+    repo: MailMessageRepository = Depends(_mail),
+    accounts: LinkedAccountRepository = Depends(_linked),
+) -> MailService:
+    """Wire :class:`MailService` with the pieces needed for sync.
+
+    ``accounts`` + ``get_secret_store()`` + ``get_gmail_sync()`` let the
+    service pull the refresh_token for an account and call Gmail. The
+    factory picks real vs stub Gmail based on ``GOOGLE_CLIENT_ID``.
+    """
+    return MailService(
+        repo,
+        accounts=accounts,
+        secrets=get_secret_store(),
+        gmail=get_gmail_sync(),
+    )
 
 
 def get_urgent_service(
@@ -196,8 +212,22 @@ def get_travel_service(repo: TravelPlanRepository = Depends(_travel)) -> TravelS
     return TravelService(repo, _google_calendar)
 
 
-def get_contacts_service(repo: ContactRepository = Depends(_contact)) -> ContactsService:
-    return ContactsService(repo)
+def get_contacts_service(
+    repo: ContactRepository = Depends(_contact),
+    accounts: LinkedAccountRepository = Depends(_linked),
+) -> ContactsService:
+    """Wire :class:`ContactsService` for two-way People API sync.
+
+    ``accounts`` + ``get_secret_store()`` + ``get_google_contacts()`` let
+    the service pull the refresh_token for an account and call People API.
+    The factory picks real vs stub based on ``GOOGLE_CLIENT_ID``.
+    """
+    return ContactsService(
+        repo,
+        accounts=accounts,
+        secrets=get_secret_store(),
+        google=get_google_contacts(),
+    )
 
 
 def get_signature_service(repo: SignatureRepository = Depends(_sig)) -> SignatureService:

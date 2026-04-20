@@ -1,4 +1,11 @@
-"""Contacts, signature, out-of-office endpoints."""
+"""Contacts, signature, out-of-office endpoints (PRD §3.10).
+
+Adds the two-way Google People API sync surface on top of the existing CRUD:
+
+- ``POST /contacts/sync``       — pull all contacts for the linked account.
+- ``PATCH /contacts/{id}``      — partial update; mirrors to Google if linked.
+- ``DELETE /contacts/{id}``     — delete locally + at Google.
+"""
 from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import (
@@ -11,6 +18,8 @@ from app.api.deps import (
 from app.domain.schemas.contact import (
     ContactCreate,
     ContactOut,
+    ContactSyncResult,
+    ContactUpdate,
     OutOfOfficeCreate,
     OutOfOfficeOut,
     SignatureCreate,
@@ -24,6 +33,11 @@ from app.services.contacts_service import (
 )
 
 router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Contacts
+# ---------------------------------------------------------------------------
 
 
 @router.get("", response_model=list[ContactOut])
@@ -49,7 +63,62 @@ def create_contact(
     return ContactOut.model_validate(svc.create(account_id, payload))
 
 
-@router.post("/signature", response_model=SignatureOut, status_code=status.HTTP_201_CREATED)
+@router.patch("/{contact_id}", response_model=ContactOut)
+def update_contact(
+    contact_id: int,
+    payload: ContactUpdate,
+    account_id: int = Query(...),
+    user: CurrentUser = None,
+    acct_svc: AccountService = Depends(get_account_service),
+    svc: ContactsService = Depends(get_contacts_service),
+):
+    acct_svc.ensure_ownership(user.id, account_id)
+    return ContactOut.model_validate(svc.update(account_id, contact_id, payload))
+
+
+@router.delete("/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_contact(
+    contact_id: int,
+    account_id: int = Query(...),
+    user: CurrentUser = None,
+    acct_svc: AccountService = Depends(get_account_service),
+    svc: ContactsService = Depends(get_contacts_service),
+) -> None:
+    acct_svc.ensure_ownership(user.id, account_id)
+    svc.delete(account_id, contact_id)
+
+
+@router.post("/sync", response_model=ContactSyncResult)
+def sync_contacts(
+    account_id: int = Query(...),
+    max_results: int = Query(default=250, ge=1, le=1000),
+    user: CurrentUser = None,
+    acct_svc: AccountService = Depends(get_account_service),
+    svc: ContactsService = Depends(get_contacts_service),
+) -> ContactSyncResult:
+    """Pull every contact for the linked account from Google People API.
+
+    Idempotent — re-syncing only updates rows whose Google etag changed.
+    """
+    acct_svc.ensure_ownership(user.id, account_id)
+    summary = svc.sync_from_google(account_id, max_results=max_results)
+    return ContactSyncResult(
+        fetched=summary.fetched,
+        created=summary.created,
+        updated=summary.updated,
+        unchanged=summary.unchanged,
+        errors=summary.errors,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Signatures + OOO (unchanged)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/signature", response_model=SignatureOut, status_code=status.HTTP_201_CREATED
+)
 def create_signature(
     payload: SignatureCreate,
     account_id: int = Query(...),
@@ -70,10 +139,14 @@ async def set_default_signature(
     svc: SignatureService = Depends(get_signature_service),
 ):
     acct_svc.ensure_ownership(user.id, account_id)
-    return SignatureOut.model_validate(await svc.set_default(account_id, signature_id))
+    return SignatureOut.model_validate(
+        await svc.set_default(account_id, signature_id)
+    )
 
 
-@router.post("/ooo", response_model=OutOfOfficeOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/ooo", response_model=OutOfOfficeOut, status_code=status.HTTP_201_CREATED
+)
 async def set_ooo(
     payload: OutOfOfficeCreate,
     account_id: int = Query(...),

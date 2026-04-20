@@ -58,9 +58,15 @@ export default function ThreadPage() {
     return <p className="text-sm text-ink-500">Loading thread…</p>;
   }
 
+  // Defensive: if the backend ever returns an unexpected shape (or an older
+  // deployment still returns a bare list), don't crash the whole page — just
+  // render what we have.
+  const messages = Array.isArray(data?.messages) ? data.messages : [];
+  const messageCount = data?.message_count ?? messages.length;
+
   return (
     <>
-      <PageHeader title={data.subject || "(no subject)"} subtitle={`${data.message_count} messages`} />
+      <PageHeader title={data.subject || "(no subject)"} subtitle={`${messageCount} messages`} />
 
       <Card className="mb-4">
         <CardHeader
@@ -100,7 +106,7 @@ export default function ThreadPage() {
       </Card>
 
       <div className="space-y-3">
-        {data.messages.map((m) => (
+        {messages.map((m) => (
           <Card key={m.id}>
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-medium text-ink-900">{m.from_address}</p>

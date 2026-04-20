@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import useSWR from "swr";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -9,21 +10,85 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useAccount } from "@/hooks/use-account";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { accountsApi, contactsApi } from "@/lib/endpoints";
 import { startMfa, verifyMfa } from "@/lib/auth";
+import { HttpError } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
+
+// Map backend oauth_error codes → human-readable copy.
+const OAUTH_ERROR_COPY: Record<string, string> = {
+  oauth_not_configured:
+    "Google OAuth isn't configured on the server yet. Ask an admin to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+  oauth_bad_state:
+    "The link request expired or was tampered with. Please try again.",
+  oauth_code_exchange_failed:
+    "Google rejected the authorization code. Try linking again.",
+  oauth_no_refresh_token:
+    "Google didn't send a refresh token — if you've linked this account before, revoke the previous grant and retry.",
+  oauth_missing_email:
+    "Google didn't share an email address. Check the requested scopes.",
+  missing_code_or_state: "The callback URL was missing required parameters.",
+  access_denied: "You declined the permission prompt.",
+};
 
 export default function SettingsPage() {
   const { user } = useAuth();
   const { accountId } = useAccount();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { data: accounts, mutate: mutateAccounts } = useSWR(
     "/api/v1/accounts",
     accountsApi.list
   );
 
+  const [linkStatus, setLinkStatus] = useState<
+    | { kind: "success"; email: string }
+    | { kind: "error"; message: string }
+    | null
+  >(null);
+  const [linking, setLinking] = useState(false);
+
+  // Surface the OAuth callback result once on page load, then clean the URL
+  // so a refresh doesn't re-show the banner.
+  useEffect(() => {
+    const linked = searchParams.get("linked");
+    const err = searchParams.get("oauth_error");
+    const detail = searchParams.get("detail");
+    if (linked) {
+      setLinkStatus({ kind: "success", email: linked });
+    } else if (err) {
+      setLinkStatus({
+        kind: "error",
+        message: OAUTH_ERROR_COPY[err] ?? detail ?? `Link failed: ${err}`,
+      });
+    }
+    if (linked || err) {
+      router.replace("/settings");
+      mutateAccounts();
+    }
+  }, [searchParams, router, mutateAccounts]);
+
   async function linkGoogle() {
-    const r = await accountsApi.startOAuth();
-    window.location.href = r.authorization_url;
+    setLinkStatus(null);
+    setLinking(true);
+    try {
+      const r = await accountsApi.startOAuth();
+      window.location.href = r.authorization_url;
+    } catch (e) {
+      setLinking(false);
+      if (e instanceof HttpError && e.code) {
+        setLinkStatus({
+          kind: "error",
+          message: OAUTH_ERROR_COPY[e.code] ?? e.detail,
+        });
+      } else {
+        setLinkStatus({
+          kind: "error",
+          message: "Couldn't start the Google sign-in — please try again.",
+        });
+      }
+    }
   }
 
   // MFA setup
@@ -69,6 +134,14 @@ export default function SettingsPage() {
       />
 
       <Card className="mb-6">
+        <CardHeader
+          title="Appearance"
+          subtitle="Choose Light, Dark, or match your operating system."
+          action={<ThemeToggle />}
+        />
+      </Card>
+
+      <Card className="mb-6">
         <CardHeader title="Profile" />
         <dl className="grid grid-cols-2 gap-y-2 text-sm">
           <dt className="text-ink-500">Name</dt>
@@ -93,8 +166,29 @@ export default function SettingsPage() {
       <Card className="mb-6">
         <CardHeader
           title="Linked Google accounts"
-          action={<Button onClick={linkGoogle}>Link account</Button>}
+          action={
+            <Button onClick={linkGoogle} loading={linking}>
+              Link account
+            </Button>
+          }
         />
+        {linkStatus?.kind === "success" && (
+          <div
+            role="status"
+            className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+          >
+            Linked <strong>{linkStatus.email}</strong>. Mail, Calendar and Contacts
+            will start syncing shortly.
+          </div>
+        )}
+        {linkStatus?.kind === "error" && (
+          <div
+            role="alert"
+            className="mb-3 rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800"
+          >
+            {linkStatus.message}
+          </div>
+        )}
         {(accounts ?? []).length === 0 && (
           <p className="text-sm text-ink-500">
             No linked accounts yet — link one to start receiving mail, calendar and contacts.
@@ -110,10 +204,12 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Badge tone={a.status === "ACTIVE" ? "muted" : "urgent"}>
+                <Badge
+                  tone={a.status.toUpperCase() === "ACTIVE" ? "muted" : "urgent"}
+                >
                   {a.status}
                 </Badge>
-                {a.status === "ACTIVE" && (
+                {a.status.toUpperCase() === "ACTIVE" && (
                   <Button
                     variant="secondary"
                     onClick={async () => {
